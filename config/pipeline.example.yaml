@@ -1,0 +1,16 @@
+# Lote de produtos. Executar com: absolutly run --config config/pipeline.yaml
+products:
+  - url: https://www.alibaba.com/product-detail/EXEMPLO_1234567890.html
+    # price_eur: 39.90            # sobrepõe o cálculo automático
+    # olx_category_id: 1234
+    # olx_attributes: {brand: "Generic"}   # atributos obrigatórios da categoria OLX
+    # tags: [casa, cozinha]
+  - url: https://www.alibaba.com/product-detail/EXEMPLO_0987654321.html
+
+steps:
+  scrape: true
+  analyze: true
+  enhance: true
+  landing: true
+  publish_olx: true
+  publish_vsn: true

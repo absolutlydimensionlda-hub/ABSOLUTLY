@@ -1,0 +1,14 @@
+__pycache__/
+*.pyc
+.venv/
+venv/
+.env
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+.ruff_cache/
+# Estado dos produtos é versionado (product.json, payloads, relatórios); as imagens não.
+data/products/*/images/
+data/browser-profile/
+.olx_token.json
