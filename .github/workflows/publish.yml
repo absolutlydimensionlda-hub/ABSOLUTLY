@@ -1,0 +1,89 @@
+name: Publicar produto
+
+# Executa o fluxo completo para um ou mais URLs do Alibaba e faz commit da landing page (docs/)
+# e do estado (data/products/*/product.json). O GitHub Pages serve docs/ e é daí que a OLX
+# lê as imagens por URL público.
+on:
+  workflow_dispatch:
+    inputs:
+      urls:
+        description: "URLs de produtos Alibaba (separados por espaço)"
+        required: true
+      dry_run:
+        description: "Só gerar landing page e payloads (não publica na OLX/VSN)"
+        type: boolean
+        default: true
+      price_eur:
+        description: "Preço de venda em EUR (opcional; sobrepõe o cálculo)"
+        required: false
+      olx_category_id:
+        description: "ID de categoria OLX (opcional)"
+        required: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: publish-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    env:
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      ABSOLUTLY_BRAND_NAME: ${{ vars.ABSOLUTLY_BRAND_NAME }}
+      ABSOLUTLY_CONTACT_NAME: ${{ vars.ABSOLUTLY_CONTACT_NAME }}
+      ABSOLUTLY_CONTACT_PHONE: ${{ vars.ABSOLUTLY_CONTACT_PHONE }}
+      ABSOLUTLY_CONTACT_EMAIL: ${{ vars.ABSOLUTLY_CONTACT_EMAIL }}
+      ABSOLUTLY_WHATSAPP: ${{ vars.ABSOLUTLY_WHATSAPP }}
+      ABSOLUTLY_SITE_BASE_URL: ${{ vars.ABSOLUTLY_SITE_BASE_URL }}
+      OLX_CLIENT_ID: ${{ secrets.OLX_CLIENT_ID }}
+      OLX_CLIENT_SECRET: ${{ secrets.OLX_CLIENT_SECRET }}
+      OLX_REFRESH_TOKEN: ${{ secrets.OLX_REFRESH_TOKEN }}
+      OLX_CITY_ID: ${{ vars.OLX_CITY_ID }}
+      OLX_DISTRICT_ID: ${{ vars.OLX_DISTRICT_ID }}
+      OLX_DEFAULT_CATEGORY_ID: ${{ vars.OLX_DEFAULT_CATEGORY_ID }}
+      VSN_API_URL: ${{ secrets.VSN_API_URL }}
+      VSN_API_TOKEN: ${{ secrets.VSN_API_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - run: pip install -e ".[rembg]"
+      - run: python -m playwright install --with-deps chromium
+
+      - name: Landing page primeiro (gera os URLs públicos das imagens)
+        run: |
+          absolutly run ${{ inputs.urls }} --steps scrape,analyze,enhance,landing \
+            ${{ inputs.price_eur && format('--price {0}', inputs.price_eur) || '' }} \
+            ${{ inputs.olx_category_id && format('--category {0}', inputs.olx_category_id) || '' }}
+
+      - name: Commit + push da landing page (GitHub Pages)
+        run: |
+          git config user.name "absolutly-bot"
+          git config user.email "absolutly-bot@users.noreply.github.com"
+          git add docs data/products
+          git diff --cached --quiet || git commit -m "site: landing page(s) para ${{ inputs.urls }}"
+          git push
+
+      - name: Esperar pelo deploy do GitHub Pages
+        run: |
+          for i in $(seq 1 30); do
+            sleep 20
+            code=$(curl -s -o /dev/null -w "%{http_code}" "$ABSOLUTLY_SITE_BASE_URL/sitemap.xml?cb=$RANDOM")
+            [ "$code" = "200" ] && exit 0
+          done
+          echo "Pages ainda não respondeu; a OLX pode rejeitar as imagens." >&2
+
+      - name: Publicar na OLX e na VSN
+        run: |
+          absolutly run ${{ inputs.urls }} --from publish_olx ${{ inputs.dry_run && '--dry-run' || '' }}
+
+      - name: Commit do estado das publicações
+        run: |
+          git add docs data/products
+          git diff --cached --quiet || git commit -m "publish: estado OLX/VSN para ${{ inputs.urls }}"
+          git push
